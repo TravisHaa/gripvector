@@ -1,3 +1,124 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+# -------------------------
+# Helpers
+# -------------------------
+
+class ConvBNAct(nn.Module):
+    """
+    1D Conv over time. Input:  (B, Cin, T)
+                   Output: (B, Cout, T')  where T' depends on stride/padding
+    """
+    def __init__(self, cin, cout, k=5, stride=1, dilation=1):
+        super().__init__()
+        pad = (k // 2) * dilation  # "same-ish" padding for odd k
+        self.conv = nn.Conv1d(cin, cout, kernel_size=k, stride=stride,
+                              dilation=dilation, padding=pad, bias=False)
+        self.bn = nn.BatchNorm1d(cout)
+        self.act = nn.GELU()
+
+    def forward(self, x):
+        # x: (B, Cin, T)
+        x = self.conv(x)  # (B, Cout, T')  (T' ~ ceil(T/stride) if padding "same-ish")
+        x = self.bn(x)    # (B, Cout, T')
+        x = self.act(x)   # (B, Cout, T')
+        return x
+
+
+class ResBlock(nn.Module):
+    """
+    Residual block that preserves time length (stride=1).
+    Input/Output: (B, C, T)
+    """
+    def __init__(self, c, k=5, dilation=1):
+        super().__init__()
+        self.f = nn.Sequential(
+            ConvBNAct(c, c, k=k, stride=1, dilation=dilation),
+            ConvBNAct(c, c, k=k, stride=1, dilation=dilation),
+        )
+
+    def forward(self, x):
+        # x: (B, C, T)
+        return x + self.f(x)  # (B, C, T)
+
+
+# -------------------------
+# Model
+# -------------------------
+
+class EMG_UNetish_Classifier(nn.Module):
+    """
+    Input:  emg (B, 8, T)
+    Output: logits (B, K)
+    """
+
+    def __init__(self, num_classes: int, in_ch: int = 8, base: int = 32):
+        super().__init__()
+
+        # ---- Stem ----
+        # (B, 8, T) -> (B, base, T)
+        self.stem = nn.Sequential(
+            ConvBNAct(in_ch, base, k=7, stride=1),
+            ResBlock(base, k=5, dilation=1),
+        )
+
+        # ---- Encoder (downsample in time) ----
+        # Down1: stride=2 halves time length
+        # (B, base, T) -> (B, 2*base, T/2)
+        self.enc1 = nn.Sequential(
+            ConvBNAct(base, 2*base, k=5, stride=2),
+            ResBlock(2*base, k=5, dilation=1),
+        )
+
+        # (B, 2*base, T/2) -> (B, 4*base, T/4)
+        self.enc2 = nn.Sequential(
+            ConvBNAct(2*base, 4*base, k=5, stride=2),
+            ResBlock(4*base, k=5, dilation=2),   # dilation grows receptive field
+        )
+
+        # (B, 4*base, T/4) -> (B, 8*base, T/8)
+        self.enc3 = nn.Sequential(
+            ConvBNAct(4*base, 8*base, k=5, stride=2),
+            ResBlock(8*base, k=5, dilation=4),
+        )
+
+        # ---- Bottleneck (no more downsampling) ----
+        # (B, 8*base, T/8) -> (B, 8*base, T/8)
+        self.bottleneck = nn.Sequential(
+            ResBlock(8*base, k=5, dilation=4),
+            ResBlock(8*base, k=5, dilation=8),
+        )
+
+        # ---- Classification head ----
+        # Global pooling collapses time: (B, C, T') -> (B, C)
+        self.head = nn.Sequential(
+            nn.Linear(8*base, 4*base),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(4*base, num_classes),
+        )
+
+    def forward(self, emg):
+        """
+        emg: (B, 8, T)
+        """
+        x0 = self.stem(emg)      # (B, base,     T)
+
+        x1 = self.enc1(x0)       # (B, 2*base,   T/2)
+        x2 = self.enc2(x1)       # (B, 4*base,   T/4)
+        x3 = self.enc3(x2)       # (B, 8*base,   T/8)
+
+        xb = self.bottleneck(x3) # (B, 8*base,   T/8)
+
+        # Global average pooling over time dimension
+        # xb.mean(dim=-1): (B, 8*base)
+        feat = xb.mean(dim=-1)   # (B, 8*base)
+
+        logits = self.head(feat) # (B, K)
+        return logits
+
 """
 model.py
 
