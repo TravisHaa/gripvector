@@ -16,6 +16,7 @@ Notes:
 - Requires your .hardware.Myo interface.
 - Assumes EMG handler receives (emg, movement) and emg is iterable length 8.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,8 +28,7 @@ from typing import Deque, Optional, Tuple
 import numpy as np
 import torch
 
-from gripvector import Myo, MLP, emg_mode
-
+from gripvector import MLP, Myo, emg_mode
 
 EMG_DIM = 8
 
@@ -150,7 +150,7 @@ class LiveClassifier:
 
         pred_label = self.labels[pred]
         topk = probs.argsort()[::-1][:3]
-        top_str = " | ".join([f"{self.labels[i]} {probs[i]*100:5.1f}%" for i in topk])
+        top_str = " | ".join([f"{self.labels[i]} {probs[i] * 100:5.1f}%" for i in topk])
 
         _print_overwrite(f"Pred: {pred_label:<8}   {top_str}")
         self.last_print_time = now
@@ -158,14 +158,34 @@ class LiveClassifier:
 
 def main():
     parser = argparse.ArgumentParser(description="Live Myo EMG classification")
-    parser.add_argument("--ckpt", type=str, required=True, help="Path to checkpoint (best.pt/last.pt)")
-    parser.add_argument("--device", type=str, default=None, help='e.g. "cuda", "cpu", "cuda:0"')
-    parser.add_argument("--mode", type=str, default="emg", help='Myo mode, usually "emg"')
-    parser.add_argument("--print_hz", type=float, default=20.0, help="How often to update terminal output")
-    parser.add_argument("--smooth_pred", type=int, default=1, help="Majority vote over last N predictions")
+    parser.add_argument(
+        "--ckpt", type=str, required=True, help="Path to checkpoint (best.pt/last.pt)"
+    )
+    parser.add_argument(
+        "--device", type=str, default=None, help='e.g. "cuda", "cpu", "cuda:0"'
+    )
+    parser.add_argument(
+        "--mode", type=str, default="emg", help='Myo mode, usually "emg"'
+    )
+    parser.add_argument(
+        "--print_hz",
+        type=float,
+        default=20.0,
+        help="How often to update terminal output",
+    )
+    parser.add_argument(
+        "--smooth_pred",
+        type=int,
+        default=1,
+        help="Majority vote over last N predictions",
+    )
     args = parser.parse_args()
 
-    device = torch.device(args.device) if args.device else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = (
+        torch.device(args.device)
+        if args.device
+        else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    )
 
     model, meta = load_checkpoint(args.ckpt, device=device)
     cfg = meta["cfg"]
@@ -211,7 +231,9 @@ def main():
     m.vibrate(1)
 
     print(f"Loaded ckpt: {args.ckpt}")
-    print(f"Device: {device} | window_size={window_size} | window_reduce={window_reduce} | classes={labels}")
+    print(
+        f"Device: {device} | window_size={window_size} | window_reduce={window_reduce} | classes={labels}"
+    )
     print("Press Ctrl+C to stop.\n")
 
     # Main loop
@@ -225,4 +247,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

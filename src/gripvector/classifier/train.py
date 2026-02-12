@@ -13,8 +13,7 @@ import numpy.typing as npt
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-import tqdm
-from tqdm import trange
+from tqdm import trange, tqdm
 
 from .config import UNetEncoderConfig
 from .data import EMGDataset
@@ -59,7 +58,6 @@ class WandbLogger:
             )
             return
 
-        self.last_log_step: int = 0
         self.log_every: int = config.log_every
         self.run = self._wandb.init(project=config.wandb_project, config=asdict(config))
         self.name: str = self.run.name
@@ -70,8 +68,7 @@ class WandbLogger:
     def log(self, metrics: dict, step: int) -> None:
         if not self.enabled:
             return
-        self.last_log_step += self.log_every
-        self._wandb.log(metrics, step=self.last_log_step)
+        self._wandb.log(metrics, step=step)
 
     def save(
         self,
@@ -134,6 +131,7 @@ def evaluate(
 
 def _train_one_epoch(
     epoch: int,
+    global_step: int,
     model: nn.Module,
     loader: DataLoader,
     loss_fn: nn.Module,
@@ -151,7 +149,7 @@ def _train_one_epoch(
     total_correct: int = 0
     total: int = 0
 
-    for step, (x, y) in enumerate(tqdm.tqdm(loader)):
+    for x, y in loader:
         x: torch.Tensor = x.to(device)
         y: torch.Tensor = y.to(device)
 
@@ -169,17 +167,18 @@ def _train_one_epoch(
         total_correct += (preds == y).sum().item()
         total += x.size(0)
 
-        if logger.enabled and (step % logger.log_every == 0):
+        if logger.enabled and (global_step % logger.log_every == 0):
             logger.log(
                 {
                     "train/loss_step": float(loss.item()),
                     "train/acc_step": float((preds == y).float().mean().item()),
                     "epoch": epoch,
                 },
-                step=step,
+                step=global_step,
             )
+        global_step += 1
 
-    return total, total_loss / total, total_correct / total
+    return global_step, total_loss / total, total_correct / total
 
 
 def train(config: UNetEncoderConfig):
@@ -196,7 +195,7 @@ def train(config: UNetEncoderConfig):
         config.sampling_rate,
     )
     norm_stats: dict[str, npt.NDArray] = train_set.stats
-    train_loader: DataLoader = DataLoader(train_set)
+    train_loader: DataLoader = DataLoader(train_set, batch_size=config.batch_size)
     eval_loader: DataLoader = DataLoader(
         EMGDataset(
             config.eval_csvs, # type: ignore
@@ -218,10 +217,12 @@ def train(config: UNetEncoderConfig):
 
     best_epoch: int = -1
     best_eval_acc: float = -1.0
+    global_step: int = 0
     for epoch in trange(config.num_epochs):
         t0: float = time.time()
-        steps, train_loss, train_acc = _train_one_epoch(
+        global_step, train_loss, train_acc = _train_one_epoch(
             epoch,
+            global_step,
             model,
             train_loader,
             loss_fn,
@@ -232,7 +233,7 @@ def train(config: UNetEncoderConfig):
         )
         eval_loss, eval_acc = evaluate(model, eval_loader, loss_fn, device)
         dt: float = time.time() - t0
-        print(f"{epoch=}, {train_loss=}, {train_acc=}, {eval_loss=}, {eval_acc=}")
+        tqdm.write(f"{epoch=}, {train_loss=:.3f}, {train_acc=:.3f}, {eval_loss=:.3f}, {eval_acc=:.3f}")
 
         logger.save(
             epoch,
@@ -267,7 +268,7 @@ def train(config: UNetEncoderConfig):
                     "time/epoch_s": dt,
                     "lr": float(optimizer.param_groups[0]["lr"]),
                 },
-                step=steps * epoch,
+                step=global_step,
             )
 
     print(f"Done. Best Eval Acc: {best_eval_acc:.4f} @ Epoch {best_epoch}")
@@ -277,6 +278,6 @@ def train(config: UNetEncoderConfig):
                 "best/eval_acc": best_eval_acc,
                 "best/epoch": best_epoch,
             },
-            step=steps * epoch,
+            step=global_step,
         )
     logger.finish()

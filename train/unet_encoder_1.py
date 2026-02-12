@@ -12,10 +12,11 @@ config: UNetEncoderConfig = UNetEncoderConfig(
     # Architecture
     num_classes=6,
     Cin=8,
-    base=32,
+    base=64,
 
     # Training
-    num_epochs=5,
+    num_epochs=100,
+    batch_size=256,
     seed=42,
     lr=1e-4,
     weight_decay=1e-3,

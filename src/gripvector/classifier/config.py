@@ -25,6 +25,7 @@ class UNetEncoderConfig:
 
     # Training
     num_epochs: int = 5
+    batch_size: int = 64
     seed: int = 42
     lr: float = 1e-4
     weight_decay: float = 1e-3
