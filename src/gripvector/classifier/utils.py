@@ -5,13 +5,16 @@ Helper functions
 """
 
 from pathlib import Path
+
 import numpy.typing as npt
 import pandas as pd
-from ..labeled_data_worker import LABELS
+
+from ..labeled_data_worker import EMG_COLS, LABELS
 
 
 def create_df(csvs: str | list[str] | Path | list[Path]) -> pd.DataFrame:
     """
+    Given a csv or a list of csvs, build one single DataFrame.
     """
     if isinstance(csvs, str):
         csvs: list[Path] = [Path(csvs)]
@@ -21,21 +24,29 @@ def create_df(csvs: str | list[str] | Path | list[Path]) -> pd.DataFrame:
         raise ValueError("No csv paths provided!")
     dfs: list[pd.DataFrame] = []
     for csv in csvs:
-        if not csv.exists():
+        if not csv.exists():  # type: ignore
             raise FileNotFoundError(str(csv))
         dfs.append(pd.read_csv(csv))
     df: pd.DataFrame = pd.concat(dfs, axis=0, ignore_index=True)
     return df
 
 
-def split_df_by_class(df: pd.DataFrame, emg_cols: list[str], labels: list[str] = LABELS) -> dict[str, npt.NDArray]:
+def df_xy_split(
+    df: pd.DataFrame, emg_cols: list[str] = EMG_COLS
+) -> tuple[npt.NDArray, npt.NDArray]:
     """
-    df: DataFrame with cols [ch1, ..., ch8, label]
+    Given a DataFrame with cols [ch1, ..., ch8, label], remove all other cols and split into X, y np.Arrays.
+    """
+    return df[emg_cols].to_numpy(), df["label"].to_numpy()
+
+
+def split_by_class(
+    X: npt.NDArray, y: npt.NDArray, labels: list[str] = LABELS
+) -> dict[str, npt.NDArray]:
+    """
+    Given data X and labels y, split it up by class and returns a dict of np.arrays.
     """
     out: dict[str, npt.NDArray] = {}
-    raw_df: pd.DataFrame = df[emg_cols + ["label"]]
     for label in labels:
-        out[label]: npt.NDArray = raw_df[raw_df["label"] == label][emg_cols].to_numpy()
+        out[label]: npt.NDArray = X[y == label]
     return out
-
-

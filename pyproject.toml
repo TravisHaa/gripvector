@@ -11,6 +11,8 @@ dependencies = [
     "pandas>=2.3.3",
     "pyserial>=3.5",
     "torch>=2.10.0",
+    "tqdm>=4.67.3",
+    "wandb>=0.24.2",
 ]
 
 [build-system]

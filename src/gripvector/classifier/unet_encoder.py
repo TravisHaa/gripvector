@@ -75,7 +75,7 @@ class UnetEncoder(nn.Module):
     Output: (B, Num_classes)
     """
 
-    def __init__(self, num_classes: int, Cin: int = 8, base: int = 32) -> None:
+    def __init__(self, num_classes: int = 6, Cin: int = 8, base: int = 32) -> None:
         super().__init__()
 
         # Stem (B, Cin, T) -> (B, base, T)
@@ -123,3 +123,22 @@ class UnetEncoder(nn.Module):
         # Classification
         logits: torch.Tensor = self.head(feat)
         return logits
+
+
+def adamw_param_groups(model: nn.Module, weight_decay: float):
+    """
+    For CNN/U-Net-ish models, it’s common to apply weight decay only to “real weights” (Conv/Linear weights), and not to biases and BatchNorm / LayerNorm scale/shift parameters.
+    """
+    decay, no_decay = [], []
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        # common heuristic: no decay for biases and norm parameters
+        if name.endswith(".bias") or "bn" in name.lower() or "norm" in name.lower():
+            no_decay.append(p)
+        else:
+            decay.append(p)
+    return [
+        {"params": decay, "weight_decay": weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ]

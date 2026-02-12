@@ -1,6 +1,7 @@
 import argparse
-import pandas as pd
+
 import matplotlib.pyplot as plt
+import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 
@@ -10,7 +11,7 @@ def main(csv_path: str):
     df = pd.read_csv(csv_path)
 
     # Separate features and labels
-    feature_cols = [c for c in df.columns if c.startswith("Channel_")]
+    feature_cols = [c for c in df.columns if c.startswith("ch")]
     X = df[feature_cols].values
     y = df["label"].values
 
@@ -52,4 +53,3 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     main(args.csv)
-

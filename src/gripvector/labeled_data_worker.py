@@ -10,16 +10,19 @@ Drop-in replacement that adds metadata helpful for multi-session datasets:
 This makes it easy to concatenate CSVs from multiple recording sessions and
 still enforce contiguity + (optional) label consistency when building windows.
 """
+
 import os
 import time
 import uuid
-import pandas as pd
 from dataclasses import dataclass
 from typing import Callable, List, Optional
+
+import pandas as pd
 
 from .hardware import Myo
 
 LABELS = ["neutral", "north", "south", "east", "west", "fist"]
+EMG_COLS: list[str] = [f"ch{i}" for i in range(1, 9)]
 
 
 @dataclass
@@ -37,6 +40,7 @@ class MyoRecorder:
     """
     Connects to Myo, buffers EMG samples, and writes them to CSV with metadata.
     """
+
     def __init__(self, mode: str = "emg", session_id: Optional[str] = None):
         self.mode = mode
         self.myo = Myo(mode=mode)
@@ -44,7 +48,9 @@ class MyoRecorder:
         self._label_provider: Optional[Callable[[], str]] = None
 
         # Metadata/state for multi-session + segmentation
-        self.session_id = session_id or time.strftime("%Y-%m-%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
+        self.session_id = (
+            session_id or time.strftime("%Y-%m-%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
+        )
         self.segment_id = 0
         self._segment_start_time: Optional[float] = None
         self._emg_index = 0
@@ -120,10 +126,14 @@ class MyoRecorder:
         print(f"{len(self.samples)} frames collected")
 
     def to_dataframe(self) -> pd.DataFrame:
-        cols = (
-            ["timestamp", "session_id", "segment_id", "segment_elapsed_s", "emg_index", "label"]
-            + [f"Channel_{i}" for i in range(1, 9)]
-        )
+        cols = [
+            "timestamp",
+            "session_id",
+            "segment_id",
+            "segment_elapsed_s",
+            "emg_index",
+            "label",
+        ] + [f"Channel_{i}" for i in range(1, 9)]
         rows = [
             [
                 s.timestamp,
@@ -155,6 +165,7 @@ class LabelSession:
     """
     Manages the current label displayed in terminal and provides it to the recorder.
     """
+
     def __init__(self, labels: List[str]):
         self.labels = labels
         self.current_index = 0
@@ -220,4 +231,3 @@ def record_labeled_dataset(
 # record_labeled_dataset(mode="emg", output_csv="data/myo_labeled.csv", seconds_per_class=8, rest_seconds=2)
 # record_labeled_dataset(mode="emg", output_csv="data/myo_labeled.csv", seconds_per_class=8, rest_seconds=2,
 #                        session_id="2026-02-04_a", append=True)
-

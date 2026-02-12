@@ -2,17 +2,62 @@
 config.py
 
 """
+
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable
 
 
 @dataclass
 class UNetEncoderConfig:
     # Data
-    labels: tuple[str, str, str, str, str, str] = (
-            "neutral", "north", "south", "east", "west", "fist")
     normalize_emg: bool = True
+    train_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
+    eval_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
+    window_duration_s: float = 0.25
+    step_duration_s: float = 0.10
+    sampling_rate: float = 200.0
 
     # Architecture
+    num_classes: int = 6
+    Cin: int = 8
+    base: int = 32
 
     # Training
+    num_epochs: int = 5
+    seed: int = 42
+    lr: float = 1e-4
+    weight_decay: float = 1e-3
+    grad_clip: float | None = None
+    device: str = "cuda"
+
     # Logging
+    run_dir: str | Path = "runs"
+    wandb: bool = True
+    wandb_project: str | None = "gripvector"
+    log_every: int = 50
+
+    def __post_init__(self) -> None:
+        def to_path_list(x) -> list[Path]:
+            if x is None or x == "":
+                return []
+
+            # Single path
+            if isinstance(x, (str, Path)):
+                return [Path(x)]
+
+            # Iterable of paths
+            if isinstance(x, Iterable):
+                return [Path(p) for p in x]
+
+            raise TypeError(
+                f"Unsupported type for csv paths: {type(x)}"
+            )
+
+        # Normalize to list[Path]
+        self.train_csvs = to_path_list(self.train_csvs) # type: ignore
+        self.eval_csvs = to_path_list(self.eval_csvs) # type: ignore
+
+        # Normalize run_dir as Path
+        self.run_dir = Path(self.run_dir)
+

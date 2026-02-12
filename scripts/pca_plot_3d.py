@@ -1,6 +1,7 @@
 import argparse
-import pandas as pd
+
 import matplotlib.pyplot as plt
+import pandas as pd
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
@@ -57,4 +58,3 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     main(args.csv)
-

@@ -6,7 +6,6 @@ from typing import List, Optional
 # Adjust this import to where your Myo class lives
 from .hardware import Myo, emg_mode
 
-
 LABELS = ["neutral", "north", "south", "east", "west", "fist"]
 
 
@@ -27,6 +26,9 @@ class RawMyoCsvRecorder:
         flush_every: int = 200,  # about once/sec at 200Hz
         serial_timeout_s: float = 0.1,
     ):
+        if not output_csv:
+            raise ValueError("output_csv not specified!")
+
         self.output_csv = output_csv
         self.session_id = session_id or time.strftime("%Y-%m-%d_%H%M%S")
         self.labels = labels
@@ -47,14 +49,23 @@ class RawMyoCsvRecorder:
         self._f = open(output_csv, "a", newline="")
         self._w = csv.writer(self._f)
         if new_file:
-            self._w.writerow([
-                "timestamp",
-                "session_id",
-                "segment_id",
-                "sample_index",
-                "label",
-                "ch1","ch2","ch3","ch4","ch5","ch6","ch7","ch8",
-            ])
+            self._w.writerow(
+                [
+                    "timestamp",
+                    "session_id",
+                    "segment_id",
+                    "sample_index",
+                    "label",
+                    "ch1",
+                    "ch2",
+                    "ch3",
+                    "ch4",
+                    "ch5",
+                    "ch6",
+                    "ch7",
+                    "ch8",
+                ]
+            )
             self._f.flush()
 
         # IMPORTANT: use enum mode
@@ -106,7 +117,14 @@ class RawMyoCsvRecorder:
             return
 
         now = time.time()
-        row = [now, self.session_id, self.segment_id, self.sample_index, self.current_label, *emg]
+        row = [
+            now,
+            self.session_id,
+            self.segment_id,
+            self.sample_index,
+            self.current_label,
+            *emg,
+        ]
         self._w.writerow(row)
 
         self.sample_index += 1
@@ -166,7 +184,9 @@ def record_static_holds_raw_with_countdown(
 
     try:
         print(f"Session: {rec.session_id}", flush=True)
-        print(f"Will record {len(labels)} classes x {seconds_per_class:.1f}s", flush=True)
+        print(
+            f"Will record {len(labels)} classes x {seconds_per_class:.1f}s", flush=True
+        )
 
         for lab in labels:
             print("\n" + "=" * 60, flush=True)
@@ -186,7 +206,7 @@ def record_static_holds_raw_with_countdown(
             rec.set_recording(False)
             print(
                 f"Segment done. frames_written={rec.frames_written}, bad_frames={rec.bad_frames}",
-                flush=True
+                flush=True,
             )
 
         print("\nDone.", flush=True)
@@ -197,4 +217,3 @@ def record_static_holds_raw_with_countdown(
 
     finally:
         rec.close()
-
