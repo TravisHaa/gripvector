@@ -16,5 +16,6 @@ wheels/
 *.csv
 
 # Checkpoints
+wandb
 runs/*
 *.pt
