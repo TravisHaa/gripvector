@@ -8,7 +8,9 @@ Unet style encoder for EMG -> Class probs
 """
 
 import torch
+from torch import Tensor
 import torch.nn as nn
+from .mlp import MLP
 
 
 class ConvBlock(nn.Module):
@@ -35,7 +37,7 @@ class ConvBlock(nn.Module):
         self.bn: nn.Module = nn.BatchNorm1d(cout)
         self.act: nn.Module = nn.GELU()
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: Tensor) -> Tensor:
         # input: (B, Cin, T)
         x = self.conv(x)  # (B, Cout, T')
         x = self.bn(x)  # (B, Cout, T')
@@ -57,7 +59,7 @@ class ResBlock(nn.Module):
             ConvBlock(c, c, k=k, stride=1, dilation=dilation),
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: Tensor) -> Tensor:
         # Input: (B, C, T)
         return x + self.f(x)  # (B, C, T)
 
@@ -75,7 +77,15 @@ class UnetEncoder(nn.Module):
     Output: (B, Num_classes)
     """
 
-    def __init__(self, num_classes: int = 6, Cin: int = 8, base: int = 32) -> None:
+    def __init__(
+        self,
+        num_classes: int = 6,
+        Cin: int = 8,
+        base: int = 32,
+        mlp_hidden_dims: list[int] = [128],
+        activation: nn.Module | None = None,
+        dropout: float = 0.2,
+    ) -> None:
         super().__init__()
 
         # Stem (B, Cin, T) -> (B, base, T)
@@ -102,26 +112,25 @@ class UnetEncoder(nn.Module):
         )
         # Global Avg Pooling (B, 8*b) (inplemented in self.forward)
         # Classification head (B, 8*b) -> (B, num_classes)
-        self.head: nn.Module = nn.Sequential(
-            nn.Linear(8 * base, 4 * base),
-            nn.GELU(),
-            nn.Dropout(0.2),
-            nn.Linear(4 * base, num_classes),
+        self.head: MLP = MLP(
+            layer_dims=[8 * base] + mlp_hidden_dims + [num_classes],
+            activation=activation,
+            dropout=dropout,
         )
 
-    def forward(self, emg: torch.Tensor) -> torch.Tensor:
+    def forward(self, emg: Tensor) -> Tensor:
         # Stem
-        x0: torch.Tensor = self.stem(emg)
+        x0: Tensor = self.stem(emg)
         # Encoders
-        x1: torch.Tensor = self.enc1(x0)
-        x2: torch.Tensor = self.enc2(x1)
-        x3: torch.Tensor = self.enc3(x2)
+        x1: Tensor = self.enc1(x0)
+        x2: Tensor = self.enc2(x1)
+        x3: Tensor = self.enc3(x2)
         # Bottleneck
-        xb: torch.Tensor = self.bottleneck(x3)
+        xb: Tensor = self.bottleneck(x3)
         # Pooling
-        feat: torch.Tensor = xb.mean(dim=-1)
+        feat: Tensor = xb.mean(dim=-1)
         # Classification
-        logits: torch.Tensor = self.head(feat)
+        logits: Tensor = self.head(feat)
         return logits
 
 

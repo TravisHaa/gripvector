@@ -13,6 +13,8 @@ import numpy.typing as npt
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
+from torch.optim import Optimizer, AdamW
+from torch.optim.lr_scheduler import CosineAnnealingLR, LRScheduler
 from tqdm import trange, tqdm
 
 from .config import UNetEncoderConfig
@@ -45,7 +47,7 @@ class WandbLogger:
         self.enabled = config.wandb
 
         try:
-            import wandb  # type: ignore
+            import wandb
 
             self._wandb = wandb
         except Exception as e:
@@ -74,7 +76,8 @@ class WandbLogger:
         self,
         epoch: int,
         model: nn.Module,
-        optimizer: torch.optim.Optimizer,
+        optimizer: Optimizer,
+        scheduler: LRScheduler,
         config: UNetEncoderConfig,
         norm_stats: dict[str, npt.NDArray],
         eval_acc: float,
@@ -90,6 +93,7 @@ class WandbLogger:
                 "epoch": epoch,
                 "model_state": model.state_dict(),
                 "optimizer_state": optimizer.state_dict(),
+                "scheduler_state": scheduler.state_dict(),
                 "config": asdict(config),
                 "norm_stats": norm_stats,
                 "eval_acc": eval_acc,
@@ -135,7 +139,7 @@ def _train_one_epoch(
     model: nn.Module,
     loader: DataLoader,
     loss_fn: nn.Module,
-    optimizer: torch.optim.Optimizer,
+    optimizer: Optimizer,
     device: torch.device,
     logger: WandbLogger,
     grad_clip: float | None,
@@ -189,7 +193,7 @@ def train(config: UNetEncoderConfig):
     model: nn.Module = UnetEncoder(config.num_classes, config.Cin, config.base)
 
     train_set: EMGDataset = EMGDataset(
-        config.train_csvs, # type: ignore
+        config.train_csvs,  # type: ignore
         config.window_duration_s,
         config.step_duration_s,
         config.sampling_rate,
@@ -198,7 +202,7 @@ def train(config: UNetEncoderConfig):
     train_loader: DataLoader = DataLoader(train_set, batch_size=config.batch_size)
     eval_loader: DataLoader = DataLoader(
         EMGDataset(
-            config.eval_csvs, # type: ignore
+            config.eval_csvs,  # type: ignore
             config.window_duration_s,
             config.step_duration_s,
             config.sampling_rate,
@@ -206,9 +210,10 @@ def train(config: UNetEncoderConfig):
     )
 
     loss_fn: nn.Module = nn.CrossEntropyLoss()
-    optimizer: torch.optim.Optimizer = torch.optim.AdamW(
+    optimizer: Optimizer = AdamW(
         params=adamw_param_groups(model, weight_decay=config.weight_decay), lr=config.lr
     )
+    scheduler: LRScheduler = CosineAnnealingLR(optimizer, T_max=config.num_epochs)
 
     logger: WandbLogger = WandbLogger(config)
 
@@ -232,13 +237,20 @@ def train(config: UNetEncoderConfig):
             config.grad_clip,
         )
         eval_loss, eval_acc = evaluate(model, eval_loader, loss_fn, device)
+        scheduler.step()
         dt: float = time.time() - t0
-        tqdm.write(f"{epoch=}, {train_loss=:.3f}, {train_acc=:.3f}, {eval_loss=:.3f}, {eval_acc=:.3f}")
+        tqdm.write(
+            f" Epoch {epoch:<3} | "\
+            f"Train: loss = {train_loss:.3f}, acc = {train_acc * 100:5.1f}% | "\
+            f"Eval: loss = {eval_loss:.3f}, acc = {eval_acc * 100:5.1f}% | "\
+            f"Avg LR: {torch.tensor(scheduler.get_last_lr()).mean().item():.1e}"
+        )
 
         logger.save(
             epoch,
             model,
             optimizer,
+            scheduler,
             config,
             norm_stats,
             eval_acc,
@@ -251,6 +263,7 @@ def train(config: UNetEncoderConfig):
                 best_epoch,
                 model,
                 optimizer,
+                scheduler,
                 config,
                 norm_stats,
                 best_eval_acc,

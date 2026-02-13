@@ -12,6 +12,7 @@ from .classifier.preprocess import (
 from .classifier.utils import create_df, df_xy_split, split_by_class
 from .classifier.train import train
 from .classifier.config import UNetEncoderConfig
+from .classifier.mlp import MLP
 from .data_worker import record_static_holds_raw_with_countdown
 from .hardware import Myo, emg_mode
 from .labeled_data_worker import EMG_COLS, LABELS, record_labeled_dataset
@@ -32,7 +33,8 @@ _EXPORTS = (
     split_by_class,
     EMGDataset,
     train,
-    UNetEncoderConfig
+    UNetEncoderConfig,
+    MLP
 )
 
 # Only public-facing API goes here

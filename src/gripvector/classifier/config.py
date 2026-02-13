@@ -6,7 +6,7 @@ config.py
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
-
+import torch.nn as nn
 
 @dataclass
 class UNetEncoderConfig:
@@ -22,6 +22,9 @@ class UNetEncoderConfig:
     num_classes: int = 6
     Cin: int = 8
     base: int = 32
+    mlp_hidden_dims: tuple[int, ...] = (128,)
+    dropout: float = 0.2
+    activation: nn.Module = nn.GELU # type: ignore
 
     # Training
     num_epochs: int = 5
@@ -61,4 +64,6 @@ class UNetEncoderConfig:
 
         # Normalize run_dir as Path
         self.run_dir = Path(self.run_dir)
+
+        self.mlp_hidden_dims: list[int] = [d for d in self.mlp_hidden_dims]
 
