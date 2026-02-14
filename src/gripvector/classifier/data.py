@@ -7,7 +7,6 @@ Reads data csv files, splits by label (segments), runs preprocessing pipeline, c
 
 from pathlib import Path
 
-import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import torch
@@ -29,10 +28,11 @@ class EMGDataset(Dataset):
 
     def __init__(
         self,
-        csvs: list[str] | list[Path] | str | Path,
+        csvs: tuple[str, ...] | tuple[Path, ...] | str | Path,
         window_duration_s: float,
         step_duration_s: float,
         sampling_rate: float,
+        training_stats: dict[str, npt.NDArray] | None = None,
     ) -> None:
         # Load data
         df: pd.DataFrame = create_df(csvs)
@@ -41,9 +41,14 @@ class EMGDataset(Dataset):
         emg_raw, y = df_xy_split(df)
         # Preprocess EMG signals
         emg: npt.NDArray = preprocess_envelope(emg_raw)
-        # Training set statistics, save this for later
+
+        # Datset statistics, save this for later
         self.stats: dict[str, npt.NDArray] = fit_channel_standardizer(emg)
-        emg = apply_channel_standardizer(emg, self.stats)
+        if training_stats: # This dataset is an evaluation dataset, apply given training_stats
+            emg = apply_channel_standardizer(emg, training_stats)
+        else: # This dataset is a training dataset, apply self.stats
+            emg = apply_channel_standardizer(emg, self.stats)
+
         # Split into classes
         self.data: dict[str, npt.NDArray] = split_by_class(emg, y)
         # Window into samples

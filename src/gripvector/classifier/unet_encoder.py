@@ -7,10 +7,10 @@ Unet style encoder for EMG -> Class probs
 - Output: (Batch, Num_classes)
 """
 
-import torch
 from torch import Tensor
 import torch.nn as nn
 from .mlp import MLP
+from .config import MLPConfig, UnetEncoderConfig
 
 
 class ConvBlock(nn.Module):
@@ -77,17 +77,31 @@ class UnetEncoder(nn.Module):
     Output: (B, Num_classes)
     """
 
-    def __init__(
-        self,
-        num_classes: int = 6,
-        Cin: int = 8,
-        base: int = 32,
-        mlp_hidden_dims: list[int] = [128],
-        activation: nn.Module | None = None,
-        dropout: float = 0.2,
-    ) -> None:
+    def __init__(self, config: UnetEncoderConfig) -> None:
         super().__init__()
+        self.construct(
+            num_classes=config.num_classes,
+            Cin=config.Cin,
+            base=config.base,
+            mlp_hidden_dims=config.mlp_hidden_dims,
+            activation=config.activation,
+            dropout=config.dropout
+        )
+        self.config: UnetEncoderConfig = config
 
+
+    def construct(
+        self,
+        num_classes: int,
+        Cin: int,
+        base: int,
+        mlp_hidden_dims: tuple[int, ...],
+        activation: nn.Module | None,
+        dropout: float,
+    ) -> None:
+        """
+        Constructs the model, formally the `__init__` method.
+        """
         # Stem (B, Cin, T) -> (B, base, T)
         self.stem: nn.Module = nn.Sequential(
             ConvBlock(Cin, base, k=7, stride=1), ResBlock(base, k=5, dilation=1)
@@ -112,11 +126,12 @@ class UnetEncoder(nn.Module):
         )
         # Global Avg Pooling (B, 8*b) (inplemented in self.forward)
         # Classification head (B, 8*b) -> (B, num_classes)
-        self.head: MLP = MLP(
-            layer_dims=[8 * base] + mlp_hidden_dims + [num_classes],
+        mlp_config: MLPConfig = MLPConfig(
+            layer_dims=(8 * base,) + mlp_hidden_dims + (num_classes,),
             activation=activation,
             dropout=dropout,
         )
+        self.head: MLP = MLP(mlp_config)
 
     def forward(self, emg: Tensor) -> Tensor:
         # Stem

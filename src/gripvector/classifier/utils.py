@@ -12,19 +12,19 @@ import pandas as pd
 from ..labeled_data_worker import EMG_COLS, LABELS
 
 
-def create_df(csvs: str | list[str] | Path | list[Path]) -> pd.DataFrame:
+def create_df(csvs: str | tuple[str, ...] | Path | tuple[Path, ...]) -> pd.DataFrame:
     """
     Given a csv or a list of csvs, build one single DataFrame.
     """
     if isinstance(csvs, str):
-        csvs: list[Path] = [Path(csvs)]
+        csvs: tuple[Path, ...] = (Path(csvs),)
     if isinstance(csvs, Path):
-        csvs: list[Path] = [csvs]
+        csvs: tuple[Path, ...] = (csvs,)
     if not csvs:
         raise ValueError("No csv paths provided!")
     dfs: list[pd.DataFrame] = []
     for csv in csvs:
-        if not csv.exists():  # type: ignore
+        if not Path(csv).exists():  # type: ignore
             raise FileNotFoundError(str(csv))
         dfs.append(pd.read_csv(csv))
     df: pd.DataFrame = pd.concat(dfs, axis=0, ignore_index=True)

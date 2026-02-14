@@ -1,5 +1,7 @@
 """
 train.py
+
+A training suite with W&B logging.
 """
 
 import datetime
@@ -17,9 +19,9 @@ from torch.optim import Optimizer, AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, LRScheduler
 from tqdm import trange, tqdm
 
-from .config import UNetEncoderConfig
+from .config import TrainingConfig, MLPConfig, UnetEncoderConfig
 from .data import EMGDataset
-from .unet_encoder import UnetEncoder, adamw_param_groups
+from .unet_encoder import adamw_param_groups
 
 
 def set_seed(seed: int):
@@ -36,7 +38,7 @@ class WandbLogger:
     Minimal W&B wrapper that becomes a no-op if `wandb` is False in config or wandb isn't installed.
     """
 
-    def __init__(self, config: UNetEncoderConfig):
+    def __init__(self, config: TrainingConfig):
         if not config.wandb:
             self.enabled: bool = False
             self.name: str = datetime.datetime.now().strftime("%Y-%m-%d-%H-%M-%S")
@@ -78,7 +80,8 @@ class WandbLogger:
         model: nn.Module,
         optimizer: Optimizer,
         scheduler: LRScheduler,
-        config: UNetEncoderConfig,
+        model_config: MLPConfig | UnetEncoderConfig,
+        training_config: TrainingConfig,
         norm_stats: dict[str, npt.NDArray],
         eval_acc: float,
         best: bool = False,
@@ -94,7 +97,8 @@ class WandbLogger:
                 "model_state": model.state_dict(),
                 "optimizer_state": optimizer.state_dict(),
                 "scheduler_state": scheduler.state_dict(),
-                "config": asdict(config),
+                "model_config": asdict(model_config),
+                "training_config": asdict(training_config),
                 "norm_stats": norm_stats,
                 "eval_acc": eval_acc,
             },
@@ -185,45 +189,28 @@ def _train_one_epoch(
     return global_step, total_loss / total, total_correct / total
 
 
-def train(config: UNetEncoderConfig):
+def train(model: nn.Module, train_set: EMGDataset, eval_set: EMGDataset, norm_stats: dict[str, npt.NDArray], training_config: TrainingConfig):
     """
     Returns (avg_loss, accuracy) of one epoch.
     """
-    device: torch.device = torch.device(config.device)
-    model: nn.Module = UnetEncoder(config.num_classes, config.Cin, config.base)
-
-    train_set: EMGDataset = EMGDataset(
-        config.train_csvs,  # type: ignore
-        config.window_duration_s,
-        config.step_duration_s,
-        config.sampling_rate,
-    )
-    norm_stats: dict[str, npt.NDArray] = train_set.stats
-    train_loader: DataLoader = DataLoader(train_set, batch_size=config.batch_size)
-    eval_loader: DataLoader = DataLoader(
-        EMGDataset(
-            config.eval_csvs,  # type: ignore
-            config.window_duration_s,
-            config.step_duration_s,
-            config.sampling_rate,
-        )
-    )
+    device: torch.device = torch.device(training_config.device)
+    train_loader: DataLoader = DataLoader(train_set, batch_size=training_config.batch_size)
+    eval_loader: DataLoader = DataLoader(eval_set)
 
     loss_fn: nn.Module = nn.CrossEntropyLoss()
     optimizer: Optimizer = AdamW(
-        params=adamw_param_groups(model, weight_decay=config.weight_decay), lr=config.lr
+        params=adamw_param_groups(model, weight_decay=training_config.weight_decay), lr=training_config.lr
     )
-    scheduler: LRScheduler = CosineAnnealingLR(optimizer, T_max=config.num_epochs)
-
-    logger: WandbLogger = WandbLogger(config)
+    scheduler: LRScheduler = CosineAnnealingLR(optimizer, T_max=training_config.num_epochs)
+    logger: WandbLogger = WandbLogger(training_config)
 
     model.train()
-    model.to(config.device)
+    model.to(device)
 
     best_epoch: int = -1
     best_eval_acc: float = -1.0
     global_step: int = 0
-    for epoch in trange(config.num_epochs):
+    for epoch in trange(training_config.num_epochs):
         t0: float = time.time()
         global_step, train_loss, train_acc = _train_one_epoch(
             epoch,
@@ -234,15 +221,15 @@ def train(config: UNetEncoderConfig):
             optimizer,
             device,
             logger,
-            config.grad_clip,
+            training_config.grad_clip,
         )
         eval_loss, eval_acc = evaluate(model, eval_loader, loss_fn, device)
         scheduler.step()
         dt: float = time.time() - t0
         tqdm.write(
-            f" Epoch {epoch:<3} | "\
-            f"Train: loss = {train_loss:.3f}, acc = {train_acc * 100:5.1f}% | "\
-            f"Eval: loss = {eval_loss:.3f}, acc = {eval_acc * 100:5.1f}% | "\
+            f" Epoch {epoch:<3} | "
+            f"Train: loss = {train_loss:.3f}, acc = {train_acc * 100:5.1f}% | "
+            f"Eval: loss = {eval_loss:.3f}, acc = {eval_acc * 100:5.1f}% | "
             f"Avg LR: {torch.tensor(scheduler.get_last_lr()).mean().item():.1e}"
         )
 
@@ -251,7 +238,8 @@ def train(config: UNetEncoderConfig):
             model,
             optimizer,
             scheduler,
-            config,
+            model.config, # type: ignore
+            training_config,
             norm_stats,
             eval_acc,
         )
@@ -264,7 +252,8 @@ def train(config: UNetEncoderConfig):
                 model,
                 optimizer,
                 scheduler,
-                config,
+                model.config, # type: ignore
+                training_config,
                 norm_stats,
                 best_eval_acc,
                 best=True,

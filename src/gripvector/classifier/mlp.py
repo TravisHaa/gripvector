@@ -1,5 +1,6 @@
 from torch import Tensor
 import torch.nn as nn
+from .config import MLPConfig
 
 
 class MLP(nn.Module):
@@ -9,9 +10,30 @@ class MLP(nn.Module):
     Output layer has no activation by default (good for logits/regression).
     """
 
-    def __init__(
+    def __init__(self, config: MLPConfig) -> None:
+        super().__init__()
+        if config.window_duration_s and config.sampling_rate and config.num_classes: # We construct first layer based on dataset windowing
+            Tw: int = int(round(config.window_duration_s * config.sampling_rate))
+            self.construct(
+                # layer_dims essentially becomes hidden_dims
+                layer_dims=(Tw,) + config.layer_dims + (config.num_classes,),
+                activation=config.activation,
+                dropout=config.dropout,
+                activate_last=config.activate_last
+            )
+            self.layers.append(nn.Flatten())
+        else:
+            self.construct(
+                layer_dims=config.layer_dims,
+                activation=config.activation,
+                dropout=config.dropout,
+                activate_last=config.activate_last
+            )
+        self.config: MLPConfig = config
+
+    def construct(
         self,
-        layer_dims: list[int],
+        layer_dims: tuple[int, ...],
         activation: nn.Module | None = None,
         dropout: float = 0.0,
         activate_last: bool = False,

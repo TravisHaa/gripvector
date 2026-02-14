@@ -2,30 +2,17 @@
 config.py
 
 """
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 import torch.nn as nn
 
+
 @dataclass
-class UNetEncoderConfig:
-    # Data
-    normalize_emg: bool = True
-    train_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
-    eval_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
-    window_duration_s: float = 0.25
-    step_duration_s: float = 0.10
-    sampling_rate: float = 200.0
-
-    # Architecture
-    num_classes: int = 6
-    Cin: int = 8
-    base: int = 32
-    mlp_hidden_dims: tuple[int, ...] = (128,)
-    dropout: float = 0.2
-    activation: nn.Module = nn.GELU # type: ignore
-
+class TrainingConfig:
+    """
+    A config class for model training.
+    """
     # Training
     num_epochs: int = 5
     batch_size: int = 64
@@ -40,6 +27,44 @@ class UNetEncoderConfig:
     wandb: bool = True
     wandb_project: str | None = "gripvector"
     log_every: int = 50
+
+
+@dataclass
+class MLPConfig:
+    # Architecture
+    layer_dims: tuple[int, ...]
+    activation: nn.Module | None = None
+    dropout: float = 0.0
+    activate_last: bool = False
+    # Data
+    train_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
+    eval_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
+    window_duration_s: float | None = None
+    step_duration_s: float | None = None
+    sampling_rate: float | None = None
+    num_classes: int | None = None
+
+
+@dataclass
+class UnetEncoderConfig:
+    """
+    Config class for Unet Encoder model.
+    """
+    # Data
+    train_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
+    eval_csvs: tuple[str, ...] | tuple[Path, ...] | str | Path = ""
+    window_duration_s: float = 0.25
+    step_duration_s: float = 0.10
+    sampling_rate: float = 200.0
+
+    # Architecture
+    num_classes: int = 6
+    Cin: int = 8
+    base: int = 32
+    mlp_hidden_dims: tuple[int, ...] = (128,)
+    dropout: float = 0.2
+    activation: nn.Module = nn.GELU()
+
 
     def __post_init__(self) -> None:
         def to_path_list(x) -> list[Path]:
@@ -61,9 +86,3 @@ class UNetEncoderConfig:
         # Normalize to list[Path]
         self.train_csvs = to_path_list(self.train_csvs) # type: ignore
         self.eval_csvs = to_path_list(self.eval_csvs) # type: ignore
-
-        # Normalize run_dir as Path
-        self.run_dir = Path(self.run_dir)
-
-        self.mlp_hidden_dims: list[int] = [d for d in self.mlp_hidden_dims]
-

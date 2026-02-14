@@ -147,7 +147,7 @@ def fit_channel_standardizer(
     return {"mean": mean.astype(np.float32), "std": std.astype(np.float32)}
 
 
-def apply_channel_standardizer(x: np.ndarray, stats: dict) -> np.ndarray:
+def apply_channel_standardizer(x: np.ndarray, stats: dict[str, npt.NDArray]) -> np.ndarray:
     """
     Apply per-channel z-score standardization.
 
