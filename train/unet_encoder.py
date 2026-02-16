@@ -11,7 +11,7 @@ model_config: UnetEncoderConfig = UnetEncoderConfig(
     # Architecture
     num_classes=6,
     Cin=8,
-    base=16,
+    base=32,
     mlp_hidden_dims=(128, 64),
     dropout=0.8,
     activation=nn.GELU(),
@@ -19,7 +19,7 @@ model_config: UnetEncoderConfig = UnetEncoderConfig(
 
 training_config: TrainingConfig = TrainingConfig(
     # Training
-    num_epochs=1000,
+    num_epochs=100,
     batch_size=256,
     seed=42,
     lr=1e-4,
