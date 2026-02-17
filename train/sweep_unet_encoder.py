@@ -1,3 +1,4 @@
+import argparse
 import torch.nn as nn
 import wandb
 
@@ -8,6 +9,14 @@ from gripvector import (
     UnetEncoder,
     train,
 )
+
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "-s",
+    "--sweep_id",
+    help="ID of existing sweep to join",
+)
+args = parser.parse_args()
 
 # ----------------------------
 # Sweep configuration
@@ -110,5 +119,8 @@ def sweep_train():
 
 
 if __name__ == "__main__":
-    sweep_id = wandb.sweep(SWEEP_CONFIG, project="gripvector")
+    if args.sweep_id:
+        sweep_id = args.sweep_id
+    else:
+        sweep_id = wandb.sweep(SWEEP_CONFIG, project="gripvector")
     wandb.agent(sweep_id, function=sweep_train)
