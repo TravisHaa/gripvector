@@ -18,30 +18,26 @@ SWEEP_CONFIG = {
     "parameters": {
         # Window sizes around the sweet spot for static holds
         "window_duration_s": {"values": [0.05, 0.1, 0.15, 0.20, 0.25, 0.30, 0.35]},
-
         # Hop as a ratio of window (computed in code)
         "hop_ratio": {"values": [0.25, 0.5, 1.0]},  # 75% overlap, 50% overlap, none
-
         # Capacity
         "base": {"values": [16, 32, 48]},
-
         # Head shapes
         "mlp_hidden_dims": {"values": [(128,), (256,), (256, 128), (128, 64)]},
-
         # Regularization (avoid 0.8 here unless you specifically want it)
         "dropout": {"values": [0.0, 0.1, 0.2, 0.3, 0.5]},
-
         # Batch size: avoid too huge if you have limited windows
         "batch_size": {"values": [64, 128, 256, 512, 1024]},
-
         # AdamW regularization: log-uniform is best
-        "weight_decay": {"distribution": "log_uniform_values", "min": 1e-4, "max": 2e-2},
-
+        "weight_decay": {
+            "distribution": "log_uniform_values",
+            "min": 1e-4,
+            "max": 2e-2,
+        },
         # Stability
         "grad_clip": {"values": [None, 0.5, 1.0, 2.0]},
     },
 }
-
 
 
 # ----------------------------
@@ -51,13 +47,14 @@ def sweep_train():
     run = wandb.init()
     cfg = wandb.config
 
-
     # ----- Model config -----
     model_config = UnetEncoderConfig(
-        train_csvs=tuple(f"data/andy_20260211_train{i}.csv" for i in range(1, 6)),
-        eval_csvs="data/andy_20260211_test.csv",
+        train_csvs=tuple(f"data/andy_20260211_train{i}.csv" for i in range(1, 6))
+        + tuple(f"data/andy_20260215_train{i}.csv" for i in range(1, 6))
+        + tuple(f"data/andy_20260217_train{i}.csv" for i in range(1, 6)),
+        eval_csvs=("data/andy_20260211_test.csv", "data/andy_20260215_test.csv", "data/andy_20260217_test.csv"),
         window_duration_s=float(cfg.window_duration_s),
-        step_duration_s = float(cfg.window_duration_s) * float(cfg.hop_ratio),
+        step_duration_s=float(cfg.window_duration_s) * float(cfg.hop_ratio),
         sampling_rate=200.0,
         num_classes=6,
         Cin=8,
@@ -115,4 +112,3 @@ def sweep_train():
 if __name__ == "__main__":
     sweep_id = wandb.sweep(SWEEP_CONFIG, project="gripvector")
     wandb.agent(sweep_id, function=sweep_train)
-
