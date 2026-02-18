@@ -47,55 +47,57 @@ def angle_strength_from_xy(x: float, y: float) -> tuple[float, float]:
 
 def draw_ascii_compass(angle_rad: float, strength: float, radius: int = 9) -> str:
     """
-    Draw a simple compass with an arrow.
-    radius controls size (odd-ish recommended).
-    strength controls arrow length (clamped).
+    Draw a properly round ASCII compass by widening the canvas.
     """
-    # grid size
-    size = radius * 2 + 1
-    cx = cy = radius
 
-    # clamp length into [0, radius]
-    # You can tune this scaling based on observed ||v||
-    # Here we squash using tanh so it saturates nicely.
+    aspect = 2.1  # terminal vertical/horizontal ratio
+
+    height = radius * 2 + 1
+    width = int(round(height * aspect))
+
+    cy = radius
+    cx = width // 2
+
+    # clamp arrow length
     L = int(round(radius * math.tanh(strength / 4.0)))
 
-    # endpoint of arrow in grid coordinates
-    # note: y axis in terminal grows downward, so subtract for "up"
-    ex = cx + int(round(L * math.cos(angle_rad)))
+    # arrow endpoint (no divide needed now — canvas already stretched)
+    ex = cx + int(round(L * math.cos(angle_rad) * aspect))
     ey = cy - int(round(L * math.sin(angle_rad)))
 
-    # initialize canvas
-    grid = [[" " for _ in range(size)] for _ in range(size)]
+    grid = [[" " for _ in range(width)] for _ in range(height)]
 
-    # draw circle outline (rough)
-    for yy in range(size):
-        for xx in range(size):
-            dx = xx - cx
-            dy = yy - cy
+    # draw circle
+    for yy in range(height):
+        for xx in range(width):
+            dx = (xx - cx) / aspect
+            dy = (yy - cy)
             d = math.sqrt(dx * dx + dy * dy)
-            if abs(d - radius) < 0.6:
+            if abs(d - radius) < 0.7:
                 grid[yy][xx] = "·"
 
     # cardinal labels
-    if cy - radius >= 0: grid[cy - radius][cx] = "N"
-    if cy + radius < size: grid[cy + radius][cx] = "S"
-    if cx + radius < size: grid[cy][cx + radius] = "E"
-    if cx - radius >= 0: grid[cy][cx - radius] = "W"
+    if cy - radius >= 0:
+        grid[cy - radius][cx] = "N"
+    if cy + radius < height:
+        grid[cy + radius][cx] = "S"
+    if cx + int(radius * aspect) < width:
+        grid[cy][cx + int(radius * aspect)] = "E"
+    if cx - int(radius * aspect) >= 0:
+        grid[cy][cx - int(radius * aspect)] = "W"
 
     # center
     grid[cy][cx] = "⊕"
 
-    # draw arrow line (Bresenham-like simple)
+    # draw arrow
     steps = max(abs(ex - cx), abs(ey - cy), 1)
     for i in range(1, steps + 1):
         xx = cx + int(round((ex - cx) * i / steps))
         yy = cy + int(round((ey - cy) * i / steps))
-        if 0 <= xx < size and 0 <= yy < size:
+        if 0 <= xx < width and 0 <= yy < height:
             grid[yy][xx] = "█"
 
-    # arrowhead
-    if 0 <= ex < size and 0 <= ey < size:
+    if 0 <= ex < width and 0 <= ey < height:
         grid[ey][ex] = "▲"
 
     return "\n".join("".join(row) for row in grid)
@@ -455,11 +457,11 @@ class LiveMyoInferVector8:
         print(f"dir mass (N+S+E+W): {p_dir * 100:5.1f}% | v=(x={xcomp:+.2f}, y={ycomp:+.2f}) | ||v||={self.last_strength:.2f}")
         print("-" * 60)
 
-        print(compass)
-        print("-" * 60)
-
         print("6-way probs:")
         print(render_probs(self.labels, self.last_probs6, width=30))
+        print("-" * 60)
+
+        print(compass)
         print("-" * 60)
 
         if p_dir >= self.dir_gate:
@@ -506,7 +508,7 @@ def main():
 
     # Vector-8 knobs
     p.add_argument("--dir_temp", type=float, default=1.0, help="Softmax temperature for 8-way direction (lower=sharper).")
-    p.add_argument("--dir_gate", type=float, default=0.60, help="Only show 8-way direction if (pN+pS+pE+pW) >= this.")
+    p.add_argument("--dir_gate", type=float, default=0.0, help="Only show 8-way direction if (pN+pS+pE+pW) >= this.")
 
     args = p.parse_args()
 
