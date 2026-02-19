@@ -9,7 +9,7 @@ from .classifier.preprocess import (
     make_windows,
     preprocess_envelope,
 )
-from .classifier.utils import create_df, df_xy_split, split_by_class
+from .classifier.utils import create_df, df_xy_split, split_by_class, COMPASS
 from .classifier.train import train
 from .classifier.config import TrainingConfig, UnetEncoderConfig, MLPConfig
 from .classifier.mlp import MLP
@@ -38,7 +38,8 @@ _EXPORTS = (
     UnetEncoderConfig,
     UnetEncoder,
     MLPConfig,
-    MLP
+    MLP,
+    COMPASS,
 )
 
 # Only public-facing API goes here

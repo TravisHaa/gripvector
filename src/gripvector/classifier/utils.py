@@ -50,3 +50,18 @@ def split_by_class(
     for label in labels:
         out[label]: npt.NDArray = X[y == label]
     return out
+
+
+COMPASS: dict[str, str] = {
+    "FULL": "↖️⬆️↗️\n⬅️🧭➡️\n↙️⬇️↘️",
+    "NEUTRAL": "      \n  🧭  \n      ",
+    "FIST": "      \n  ✊  \n      ",
+    "NW": "↖️    \n  🧭  \n      ",
+    "N": "  ⬆️  \n  🧭  \n      ",
+    "NE": "    ↗️\n  🧭  \n      ",
+    "E": "      \n  🧭➡️\n      ",
+    "SE": "      \n  🧭  \n    ↘️",
+    "S": "      \n  🧭  \n  ⬇️  ",
+    "SW": "      \n  🧭  \n↙️    ",
+    "W": "      \n⬅️ 🧭  \n      ",
+}

@@ -56,6 +56,13 @@ class UnetEncoderConfig:
     window_duration_s: float = 0.25
     step_duration_s: float = 0.10
     sampling_rate: float = 200.0
+    # Augmentations (applied only when training_stats is None)
+    # roll_prob: float = 0.5
+    # roll_max: int = 1
+    # gain_prob: float = 0.5
+    # gain_range: tuple[float, float] = (0.8, 1.2)
+    # dropout_prob: float = 0.2
+    # dropout_max_channels: int = 1
 
     # Architecture
     num_classes: int = 6

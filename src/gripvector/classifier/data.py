@@ -6,6 +6,7 @@ Reads data csv files, splits by label (segments), runs preprocessing pipeline, c
 """
 
 from pathlib import Path
+import random
 
 import numpy.typing as npt
 import pandas as pd
@@ -33,6 +34,13 @@ class EMGDataset(Dataset):
         step_duration_s: float,
         sampling_rate: float,
         training_stats: dict[str, npt.NDArray] | None = None,
+        # Augmentations (applied only when training_stats is None)
+        roll_prob: float = 0.5,
+        roll_max: int = 1,
+        gain_prob: float = 0.5,
+        gain_range: tuple[float, float] = (0.8, 1.2),
+        dropout_prob: float = 0.2,
+        dropout_max_channels: int = 1,
     ) -> None:
         # Load data
         df: pd.DataFrame = create_df(csvs)
@@ -42,10 +50,13 @@ class EMGDataset(Dataset):
         # Preprocess EMG signals
         emg: npt.NDArray = preprocess_envelope(emg_raw)
 
+        # training vs eval behavior
+        self.is_train: bool = training_stats is None
+
         # Datset statistics, save this for later
         self.stats: dict[str, npt.NDArray] = fit_channel_standardizer(emg)
-        if training_stats: # This dataset is an evaluation dataset, apply given training_stats
-            emg = apply_channel_standardizer(emg, training_stats)
+        if not self.is_train: # This dataset is an evaluation dataset, apply given training_stats
+            emg = apply_channel_standardizer(emg, training_stats) # type: ignore
         else: # This dataset is a training dataset, apply self.stats
             emg = apply_channel_standardizer(emg, self.stats)
 
@@ -69,6 +80,18 @@ class EMGDataset(Dataset):
             n = int(self.data[label].shape[0])
             self._index.extend((label, i) for i in range(n))
 
+        # augmentation params
+        self.roll_prob = float(roll_prob)
+        self.roll_max = int(roll_max)
+
+        self.gain_prob = float(gain_prob)
+        self.gain_lo = float(gain_range[0])
+        self.gain_hi = float(gain_range[1])
+
+        self.dropout_prob = float(dropout_prob)
+        self.dropout_max_channels = int(dropout_max_channels)
+
+
     def __len__(self) -> int:
         return len(self._index)
 
@@ -80,6 +103,29 @@ class EMGDataset(Dataset):
         x: torch.Tensor = torch.from_numpy(window).float()
         # transpose for Conv1D (which convolves along last dim: (N, C_in, L_in) -> (N, C_out, L_out)
         x = x.transpose(0, 1)  # (C, window_size)
+
+        # ----------------------------
+        # Augmentations (train only)
+        # ----------------------------
+        if self.is_train:
+            C = x.size(0)
+
+            # (A) Random 1-channel roll (circular shift of channels)
+            if self.roll_max > 0 and random.random() < self.roll_prob:
+                k = random.randint(-self.roll_max, self.roll_max)
+                if k != 0:
+                    x = torch.roll(x, shifts=k, dims=0)  # roll along channel dimension
+
+            # (B) Per-channel random gain
+            if random.random() < self.gain_prob:
+                gains = torch.empty((C, 1), dtype=x.dtype).uniform_(self.gain_lo, self.gain_hi)
+                x = x * gains
+
+            # (C) Channel dropout (set 1..K channels to zero)
+            if self.dropout_max_channels > 0 and random.random() < self.dropout_prob:
+                k = random.randint(1, min(self.dropout_max_channels, C))
+                drop_idx = torch.randperm(C)[:k]
+                x[drop_idx, :] = 0.0
 
         y: int = self.label_to_id[label]
         return x, y
