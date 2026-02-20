@@ -8,10 +8,11 @@ Reads data csv files, splits by label (segments), runs preprocessing pipeline, c
 from pathlib import Path
 import random
 
+import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import torch
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, ConcatDataset
 
 from .preprocess import (
     apply_channel_standardizer,
@@ -20,7 +21,166 @@ from .preprocess import (
     preprocess_envelope,
 )
 from .utils import create_df, df_xy_split, split_by_class
+from .unet_encoder import UnetEncoderConfig
+from .mlp import MLPConfig
 
+import re
+from collections import defaultdict
+
+# expects filenames like: "[name]_sessionX_trainY.csv" and "[name]_sessionX_test.csv"
+_SESSION_RE = re.compile(r"^(?P<name>.+)_session(?P<sid>\d+)_", re.IGNORECASE)
+
+
+def _session_key(p: Path) -> str:
+    m = _SESSION_RE.match(p.stem)
+    if not m:
+        raise ValueError(
+            f"CSV filename does not match '[name]_session[session id]_...': {p.name}"
+        )
+    return f"{m.group('name')}_session{m.group('sid')}"
+
+
+def _merge_stats(
+    a: dict[str, npt.NDArray], b: dict[str, npt.NDArray], eps: float = 1e-6
+) -> dict[str, npt.NDArray]:
+    """
+    Exact merge of two stats dicts produced by your patched fit_channel_standardizer:
+      {"mean","std","count","sum","sq_sum"}.
+    """
+    ca = int(np.asarray(a["count"]).reshape(-1)[0])
+    cb = int(np.asarray(b["count"]).reshape(-1)[0])
+    count = ca + cb
+
+    s = np.asarray(a["sum"], dtype=np.float64) + np.asarray(b["sum"], dtype=np.float64)
+    ss = np.asarray(a["sq_sum"], dtype=np.float64) + np.asarray(
+        b["sq_sum"], dtype=np.float64
+    )
+
+    mean = s / max(1, count)
+    var = ss / max(1, count) - mean * mean
+    var = np.maximum(var, 0.0)
+    std = np.sqrt(var)
+    std = np.maximum(std, eps)
+
+    return {
+        "mean": mean.astype(np.float32),
+        "std": std.astype(np.float32),
+        "count": np.asarray([count], dtype=np.int64),
+        "sum": s.astype(np.float32),
+        "sq_sum": ss.astype(np.float32),
+    }
+
+
+def concat_datasets(
+    model_config: UnetEncoderConfig | MLPConfig,
+) -> tuple[ConcatDataset, ConcatDataset, dict[str, dict[str, npt.NDArray]]]:
+    """
+    Drop-in replacement.
+
+    Returns:
+      (train_concat, eval_concat, norm_stats)
+
+    norm_stats format:
+      {
+        "<name>_session<sid>": {"mean","std","count","sum","sq_sum"},
+        ...
+        "global":             {"mean","std","count","sum","sq_sum"},
+      }
+
+    Behavior:
+      - Builds one EMGDataset per session for train.
+      - Builds one EMGDataset per session for eval (if test CSV exists), using that
+        session's TRAIN stats (per-session normalization).
+      - Also produces exact GLOBAL stats merged across all training sessions.
+    """
+
+    # Expect these already normalized to tuple[Path, ...] by config.__post_init__
+    train_csvs: tuple[Path, ...] = model_config.train_csvs  # type: ignore[assignment]
+    eval_csvs: tuple[Path, ...] = model_config.eval_csvs  # type: ignore[assignment]
+
+    if not train_csvs:
+        raise ValueError("model_config.train_csvs is empty")
+    if not eval_csvs:
+        raise ValueError("model_config.eval_csvs is empty")
+
+    # group by session
+    train_by_session: dict[str, list[Path]] = defaultdict(list)
+    for p in train_csvs:
+        p = Path(p)
+        train_by_session[_session_key(p)].append(p)
+
+    eval_by_session: dict[str, list[Path]] = defaultdict(list)
+    for p in eval_csvs:
+        p = Path(p)
+        eval_by_session[_session_key(Path(p))].append(Path(p))
+
+    train_datasets: list[Dataset] = []
+    eval_datasets: list[Dataset] = []
+
+    norm_stats: dict[str, dict[str, npt.NDArray]] = {}
+    global_stats: dict[str, npt.NDArray] | None = None
+
+    for sess_key, sess_train_paths in sorted(train_by_session.items()):
+        # ---- train dataset for this session ----
+        train_set = EMGDataset(
+            csvs=tuple(sorted(sess_train_paths)),
+            window_duration_s=float(model_config.window_duration_s),
+            step_duration_s=float(model_config.step_duration_s),
+            sampling_rate=float(model_config.sampling_rate),
+            training_stats=None,
+        )
+        train_datasets.append(train_set)
+
+        # store per-session stats (full dict)
+        sess_stats = train_set.stats
+        required = {"mean", "std", "count", "sum", "sq_sum"}
+        missing = required.difference(sess_stats.keys())
+        if missing:
+            raise ValueError(
+                f"train_set.stats for {sess_key} missing keys {missing}. "
+                f"Did you patch fit_channel_standardizer to return count/sum/sq_sum?"
+            )
+
+        # keep a (serialization-friendly) copy
+        norm_stats[sess_key] = {
+            "mean": np.asarray(sess_stats["mean"], dtype=np.float32).copy(),
+            "std": np.asarray(sess_stats["std"], dtype=np.float32).copy(),
+            "count": np.asarray(sess_stats["count"], dtype=np.int64).copy(),
+            "sum": np.asarray(sess_stats["sum"], dtype=np.float32).copy(),
+            "sq_sum": np.asarray(sess_stats["sq_sum"], dtype=np.float32).copy(),
+        }
+
+        # merge into global exactly
+        if global_stats is None:
+            global_stats = norm_stats[sess_key]
+        else:
+            global_stats = _merge_stats(global_stats, norm_stats[sess_key])
+
+        # ---- eval dataset for this session (if present) ----
+        sess_eval_paths = eval_by_session.get(sess_key, [])
+        if sess_eval_paths:
+            eval_set = EMGDataset(
+                csvs=tuple(sorted(sess_eval_paths)),
+                window_duration_s=float(model_config.window_duration_s),
+                step_duration_s=float(model_config.step_duration_s),
+                sampling_rate=float(model_config.sampling_rate),
+                # training_stats=sess_stats,  # IMPORTANT: per-session normalization
+                training_stats=global_stats,  # Global stats more realistic
+            )
+            eval_datasets.append(eval_set)
+
+    if not train_datasets:
+        raise ValueError("No train datasets were built (check filenames/paths).")
+    if not eval_datasets:
+        raise ValueError(
+            "No eval datasets were built. Did your eval CSVs match the session naming scheme?"
+        )
+
+    if global_stats is None:
+        raise RuntimeError("Internal error: global_stats is None after building train sets.")
+    norm_stats["global"] = global_stats
+
+    return ConcatDataset(train_datasets), ConcatDataset(eval_datasets), norm_stats
 
 class EMGDataset(Dataset):
     """

@@ -5,7 +5,7 @@ import wandb
 from gripvector import (
     TrainingConfig,
     UnetEncoderConfig,
-    EMGDataset,
+    concat_datasets,
     UnetEncoder,
     train,
 )
@@ -28,7 +28,9 @@ SWEEP_CONFIG = {
         # Window sizes around the sweet spot for static holds
         "window_duration_s": {"values": [0.20, 0.25, 0.30, 0.35, 0.40, 0.45]},
         # Hop as a ratio of window (computed in code)
-        "hop_ratio": {"values": [0.5, 1.0, 1.25, 1.5]},  # 50% overlap, none, 25% skip, 50% skip
+        "hop_ratio": {
+            "values": [0.5, 1.0, 1.25, 1.5]
+        },  # 50% overlap, none, 25% skip, 50% skip
         # Capacity
         "base": {"values": [32, 48, 56, 64]},
         # Head shapes
@@ -36,7 +38,7 @@ SWEEP_CONFIG = {
         # Regularization (avoid 0.8 here unless you specifically want it)
         "dropout": {"values": [0.0, 0.1, 0.2, 0.3, 0.5]},
         # Batch size: avoid too huge if you have limited windows
-        "batch_size": {"values": [256, 512, 1024, 2048]},
+        "batch_size": {"values": [512, 1024, 2048, 4096]},
         # AdamW regularization: log-uniform is best
         "weight_decay": {
             "distribution": "log_uniform_values",
@@ -50,6 +52,7 @@ SWEEP_CONFIG = {
 
 SESSIONS = range(1, 5)
 
+
 # ----------------------------
 # Sweep entry point
 # ----------------------------
@@ -60,11 +63,19 @@ def sweep_train():
     # ----- Model config -----
     model_config = UnetEncoderConfig(
         train_csvs=tuple(
-            f"data/andy_session{s}_train{i}.csv"
-            for i in range(1, 6)
-            for s in SESSIONS
+            f"data/andy_session{s}_train{i}.csv" for i in range(1, 6) for s in SESSIONS
+        )
+        + tuple(
+            f"data/xu_session{s}_train{i}.csv" for i in range(1, 6) for s in SESSIONS
+        )
+        + tuple(
+            f"data/matthew_session{s}_train{i}.csv"
+            for i in range(1, 5)
+            for s in range(1, 6)
         ),
-        eval_csvs=tuple(f"data/andy_session{s}_test.csv" for s in SESSIONS),
+        eval_csvs=tuple(f"data/andy_session{s}_test.csv" for s in SESSIONS)
+        + tuple(f"data/xu_session{s}_test.csv" for s in SESSIONS)
+        + tuple(f"data/matthew_session{s}_test.csv" for s in range(1, 6)),
         window_duration_s=float(cfg.window_duration_s),
         step_duration_s=float(cfg.window_duration_s) * float(cfg.hop_ratio),
         sampling_rate=200.0,
@@ -94,27 +105,14 @@ def sweep_train():
     # ----- Datasets -----
     model = UnetEncoder(model_config)
 
-    train_set = EMGDataset(
-        model_config.train_csvs,
-        model_config.window_duration_s,
-        model_config.step_duration_s,
-        model_config.sampling_rate,
-    )
-
-    eval_set = EMGDataset(
-        model_config.eval_csvs,
-        model_config.window_duration_s,
-        model_config.step_duration_s,
-        model_config.sampling_rate,
-        training_stats=train_set.stats,
-    )
+    train_set, eval_set, norm_stats = concat_datasets(model_config)
 
     # ----- Train -----
     train(
         model=model,
         train_set=train_set,
         eval_set=eval_set,
-        norm_stats=train_set.stats,
+        norm_stats=norm_stats,
         training_config=training_config,
     )
 

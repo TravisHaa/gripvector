@@ -123,39 +123,60 @@ def preprocess_envelope(
 # ----------------------------
 
 
-def fit_channel_standardizer(
-    x: np.ndarray, eps: float = 1e-6
-) -> dict[str, npt.NDArray]:
+def fit_channel_standardizer(x: npt.NDArray, eps: float = 1e-6) -> dict[str, npt.NDArray]:
     """
-    Fit per-channel mean/std on training data.
+    Fit per-channel mean/std on training data AND return sufficient stats
+    so you can combine across sessions exactly.
 
-    x: (N, T, C) or (T, C)
-    returns: dict with 'mean' and 'std' shaped (C,)
+    x: (T, C) or (N, T, C)
+    returns:
+      {
+        "mean": (C,),
+        "std": (C,),
+        "count": (1,),      # scalar stored as array for easy torch.save / numpy
+        "sum": (C,),
+        "sq_sum": (C,),
+      }
     """
     if x.ndim == 2:
         # (T, C)
-        mean = x.mean(axis=0)
-        std = x.std(axis=0)
+        x2 = x.astype(np.float64)
+        count = x2.shape[0]
+        s = x2.sum(axis=0)                 # (C,)
+        ss = (x2 * x2).sum(axis=0)         # (C,)
     elif x.ndim == 3:
         # (N, T, C)
-        mean = x.reshape(-1, x.shape[-1]).mean(axis=0)
-        std = x.reshape(-1, x.shape[-1]).std(axis=0)
+        x2 = x.reshape(-1, x.shape[-1]).astype(np.float64)  # (N*T, C)
+        count = x2.shape[0]
+        s = x2.sum(axis=0)
+        ss = (x2 * x2).sum(axis=0)
     else:
         raise ValueError("x must be (T,C) or (N,T,C)")
 
+    mean = s / max(1, count)
+    var = ss / max(1, count) - mean * mean
+    var = np.maximum(var, 0.0)
+    std = np.sqrt(var)
     std = np.maximum(std, eps)
-    return {"mean": mean.astype(np.float32), "std": std.astype(np.float32)}
+
+    return {
+        "mean": mean.astype(np.float32),
+        "std": std.astype(np.float32),
+        "count": np.asarray([count], dtype=np.int64),
+        "sum": s.astype(np.float32),
+        "sq_sum": ss.astype(np.float32),
+    }
 
 
-def apply_channel_standardizer(x: np.ndarray, stats: dict[str, npt.NDArray]) -> np.ndarray:
+def apply_channel_standardizer(x: npt.NDArray, stats: dict) -> npt.NDArray:
     """
     Apply per-channel z-score standardization.
 
     x: (T, C) or (N, T, C)
     stats: output of fit_channel_standardizer
     """
-    mean = stats["mean"]
-    std = stats["std"]
+    mean = np.asarray(stats["mean"], dtype=np.float32)
+    std = np.asarray(stats["std"], dtype=np.float32)
     return ((x - mean) / std).astype(np.float32)
 
 

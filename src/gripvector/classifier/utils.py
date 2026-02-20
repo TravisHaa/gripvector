@@ -24,7 +24,7 @@ def create_df(csvs: str | tuple[str, ...] | Path | tuple[Path, ...]) -> pd.DataF
         raise ValueError("No csv paths provided!")
     dfs: list[pd.DataFrame] = []
     for csv in csvs:
-        if not Path(csv).exists():  # type: ignore
+        if not Path(csv).exists():
             raise FileNotFoundError(str(csv))
         dfs.append(pd.read_csv(csv))
     df: pd.DataFrame = pd.concat(dfs, axis=0, ignore_index=True)

@@ -353,7 +353,7 @@ class LiveMyoCompass:
 
         # Bars in requested order: Neutral, North, South, East, West, Fist
         probs_by_label = {lab: float(self.last_probs6[i]) for i, lab in enumerate(self.labels)}
-        print("6-way probs (fixed order):")
+        print("6-way probs:")
         print(render_probs_in_order(DISPLAY_ORDER6, probs_by_label, width=30))
 
         print("\nCtrl+C to exit.", flush=True)

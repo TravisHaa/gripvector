@@ -2,7 +2,7 @@
 __init__.py
 """
 
-from .classifier.data import EMGDataset
+from .classifier.data import EMGDataset, concat_datasets
 from .classifier.preprocess import (
     apply_channel_standardizer,
     fit_channel_standardizer,
@@ -40,6 +40,7 @@ _EXPORTS = (
     MLPConfig,
     MLP,
     COMPASS,
+    concat_datasets,
 )
 
 # Only public-facing API goes here

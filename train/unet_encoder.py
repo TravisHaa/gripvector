@@ -1,10 +1,22 @@
 import torch.nn as nn
-from gripvector import TrainingConfig, UnetEncoderConfig, EMGDataset, UnetEncoder, train
+from gripvector import TrainingConfig, UnetEncoderConfig, concat_datasets, UnetEncoder, train
 
 model_config: UnetEncoderConfig = UnetEncoderConfig(
     # Data
-    train_csvs=tuple(f"data/andy_20260211_train{i}.csv" for i in range(1, 6)),
-    eval_csvs="data/andy_20260211_test.csv",
+    train_csvs=tuple(
+        f"data/andy_session{s}_train{i}.csv" for i in range(1, 6) for s in range(1, 5)
+    )
+    + tuple(
+        f"data/xu_session{s}_train{i}.csv" for i in range(1, 6) for s in range(1, 5)
+    )
+    + tuple(
+        f"data/matthew_session{s}_train{i}.csv"
+        for i in range(1, 5)
+        for s in range(1, 6)
+    ),
+    eval_csvs=tuple(f"data/andy_session{s}_test.csv" for s in range(1, 5))
+    + tuple(f"data/xu_session{s}_test.csv" for s in range(1, 5))
+    + tuple(f"data/matthew_session{s}_test.csv" for s in range(1, 6)),
     window_duration_s=0.1,
     step_duration_s=0.5,
     sampling_rate=200.0,
@@ -34,24 +46,13 @@ training_config: TrainingConfig = TrainingConfig(
 )
 
 model: UnetEncoder = UnetEncoder(model_config)
-train_set: EMGDataset = EMGDataset(
-    model_config.train_csvs,
-    model_config.window_duration_s,
-    model_config.step_duration_s,
-    model_config.sampling_rate,
-)
-eval_set: EMGDataset = EMGDataset(
-    model_config.eval_csvs,
-    model_config.window_duration_s,
-    model_config.step_duration_s,
-    model_config.sampling_rate,
-    training_stats=train_set.stats,
-)
+train_set, eval_set, norm_stats = concat_datasets(model_config)
 
 train(
     model=model,
     train_set=train_set,
     eval_set=eval_set,
-    norm_stats=train_set.stats,
+    norm_stats=norm_stats,
     training_config=training_config,
 )
+
