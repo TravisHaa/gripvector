@@ -93,7 +93,10 @@ def load_model_from_checkpoint(
 
     norm_stats = ckpt.get("norm_stats")
     if norm_stats is None or "mean" not in norm_stats or "std" not in norm_stats:
-        raise ValueError("Checkpoint missing 'norm_stats' with 'mean' and 'std'")
+        if "global" in norm_stats.keys():
+            norm_stats = norm_stats["global"]
+        else:
+            raise ValueError("Checkpoint missing 'norm_stats' with 'mean' and 'std'")
 
     try:
         model = UnetEncoder(**model_cfg)
